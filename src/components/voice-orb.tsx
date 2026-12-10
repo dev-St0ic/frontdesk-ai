@@ -1,6 +1,5 @@
 "use client";
 
-import { Mic, MicOff, Sparkles, Terminal } from "lucide-react";
 import type { VoiceStatus } from "@/hooks/use-live-voice";
 
 interface VoiceOrbProps {
@@ -12,6 +11,15 @@ interface VoiceOrbProps {
   receptionistName: string;
 }
 
+const METER_PROFILE = [
+  0.28, 0.46, 0.68, 0.9, 0.56, 1.0, 0.78, 0.94, 0.62, 0.88, 0.72, 0.96, 0.58, 0.82, 0.64, 0.44,
+  0.54, 0.3,
+];
+
+/**
+ * Precision Studio VU Meter & Receptionist Presence Strip
+ * (Clean hardware/telephony aesthetic — zero glowing orb clichés)
+ */
 export function VoiceOrb({
   status,
   isDemoRunning,
@@ -21,118 +29,91 @@ export function VoiceOrb({
   receptionistName,
 }: VoiceOrbProps) {
   const effectiveStatus = isDemoRunning ? "speaking" : status;
-  const activeLevel = Math.max(micLevel, aiLevel, isDemoRunning ? 0.45 : 0);
-  const scale = 1 + activeLevel * 0.14;
-
   const isLive =
     effectiveStatus === "listening" ||
     effectiveStatus === "speaking" ||
     effectiveStatus === "tool_running";
 
-  const ringColor =
+  const activeLevel = Math.max(micLevel, aiLevel, isDemoRunning ? 0.55 : 0);
+
+  const statusText = isDemoRunning
+    ? "Running guided call simulation"
+    : status === "connecting"
+      ? "Connecting audio channel..."
+      : status === "speaking"
+        ? `${receptionistName} is speaking`
+        : status === "tool_running"
+          ? "Updating live schedule..."
+          : status === "listening"
+            ? isMuted
+              ? "Microphone muted"
+              : "Listening — speak in English or Taglish"
+            : status === "error"
+              ? "Audio standby — text & demo available"
+              : "Standing by for incoming call";
+
+  const dotClass =
     effectiveStatus === "speaking"
-      ? "border-emerald-400/50"
+      ? "bg-teal-600"
       : effectiveStatus === "tool_running"
-        ? "border-amber-400/50"
+        ? "bg-amber-600"
         : effectiveStatus === "listening"
-          ? "border-sky-400/50"
-          : "border-slate-700/60";
-
-  const coreGradient =
-    effectiveStatus === "speaking"
-      ? "from-emerald-400 via-teal-500 to-cyan-600 shadow-emerald-500/35"
-      : effectiveStatus === "tool_running"
-        ? "from-amber-400 via-orange-500 to-rose-500 shadow-amber-500/35"
-        : effectiveStatus === "listening"
-          ? "from-sky-400 via-cyan-500 to-emerald-500 shadow-sky-500/30"
-          : "from-slate-700 via-slate-800 to-slate-900 shadow-slate-950/60";
-
-  const statusLabel =
-    isDemoRunning
-      ? `${receptionistName} — Running Live Call Simulation...`
-      : status === "connecting"
-        ? "Minting Ephemeral Token & Connecting..."
-        : status === "speaking"
-          ? `${receptionistName} is speaking (24kHz PCM)...`
-          : status === "tool_running"
-            ? "Executing Async PostgreSQL Tool..."
-            : status === "listening"
-              ? isMuted
-                ? "Microphone Muted"
-                : "Listening live (English / Taglish)..."
-              : status === "error"
-                ? "Voice Standby — Use Text or Demo Mode"
-                : `${receptionistName} is ready for your call`;
-
-  const bars = [0.45, 0.8, 1, 0.65, 0.9, 0.55, 0.75];
+          ? isMuted
+            ? "bg-stone-400"
+            : "bg-emerald-600"
+          : status === "connecting"
+            ? "bg-amber-500 animate-pulse"
+            : "bg-stone-300";
 
   return (
-    <div className="flex flex-col items-center justify-center py-4">
-      <div className="relative flex h-32 w-32 items-center justify-center">
-        {isLive && (
-          <>
+    <div className="rounded-xl border border-[#E5E5E0] bg-[#FAF9F6] px-4 py-3.5">
+      <div className="flex items-center justify-between gap-3">
+        {/* Receptionist Identity */}
+        <div className="flex items-center gap-3">
+          <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#DFDFD8] bg-white text-sm font-semibold text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+            {receptionistName.charAt(0)}
             <span
-              className={`animate-voice-ring absolute inset-0 rounded-full border-2 ${ringColor}`}
+              className={`absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-[#FAF9F6] ${dotClass}`}
             />
-            <span
-              className={`animate-voice-ring absolute inset-2 rounded-full border ${ringColor}`}
-              style={{ animationDelay: "0.7s" }}
-            />
-          </>
-        )}
-
-        <div
-          style={{ transform: `scale(${scale.toFixed(3)})` }}
-          className={`relative flex h-24 w-24 items-center justify-center rounded-full bg-gradient-to-br ${coreGradient} shadow-2xl transition-transform duration-100`}
-        >
-          <div className="flex h-20 w-20 flex-col items-center justify-center rounded-full bg-slate-950/55 backdrop-blur-md border border-white/10">
-            {effectiveStatus === "tool_running" ? (
-              <Terminal className="h-7 w-7 text-amber-300 animate-pulse" />
-            ) : isLive ? (
-              <div className="flex items-end gap-1 h-7">
-                {bars.map((mult, idx) => {
-                  const h = Math.max(
-                    6,
-                    Math.round((0.25 + activeLevel * 0.75) * mult * 28)
-                  );
-                  return (
-                    <span
-                      key={idx}
-                      style={{ height: `${h}px` }}
-                      className={`w-1 rounded-full transition-all duration-75 ${
-                        effectiveStatus === "speaking"
-                          ? "bg-emerald-300"
-                          : "bg-sky-300"
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-            ) : isMuted ? (
-              <MicOff className="h-7 w-7 text-slate-400" />
-            ) : (
-              <Sparkles className="h-7 w-7 text-emerald-300" />
-            )}
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-semibold text-[#141413]">
+                {receptionistName}
+              </span>
+              <span className="text-xs text-[#8C8C85]">Front Desk</span>
+            </div>
+            <p className="text-xs text-[#5C5C57]">{statusText}</p>
           </div>
         </div>
-      </div>
 
-      <div className="mt-2 flex items-center gap-2 text-xs font-medium text-slate-300">
-        <span
-          className={`h-2 w-2 rounded-full ${
-            effectiveStatus === "speaking"
-              ? "bg-emerald-400 animate-pulse"
-              : effectiveStatus === "tool_running"
-                ? "bg-amber-400 animate-pulse"
-                : effectiveStatus === "listening"
-                  ? "bg-sky-400 animate-pulse"
-                  : "bg-slate-500"
-          }`}
-        />
-        <span>{statusLabel}</span>
-        {isLive && !isDemoRunning && (
-          <Mic className="h-3.5 w-3.5 text-slate-400" />
-        )}
+        {/* Precision VU Level Meter */}
+        <div
+          className="flex h-8 items-center gap-[3px]"
+          aria-label="Live audio activity meter"
+        >
+          {METER_PROFILE.map((weight, idx) => {
+            const pct = isLive
+              ? Math.max(18, Math.min(100, Math.round((0.22 + activeLevel * 0.78) * weight * 100)))
+              : Math.round(weight * 22);
+            const barColor =
+              effectiveStatus === "speaking"
+                ? "bg-teal-700"
+                : effectiveStatus === "tool_running"
+                  ? "bg-amber-600"
+                  : isLive && !isMuted
+                    ? "bg-[#141413]"
+                    : "bg-[#D8D8D1]";
+
+            return (
+              <span
+                key={idx}
+                style={{ height: `${pct}%` }}
+                className={`w-[2.5px] rounded-full transition-all duration-100 ${barColor}`}
+              />
+            );
+          })}
+        </div>
       </div>
     </div>
   );

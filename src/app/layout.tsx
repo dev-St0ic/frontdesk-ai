@@ -1,21 +1,23 @@
 import type { Metadata } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 
-const inter = Inter({
+const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  variable: "--font-inter",
+  variable: "--font-sans",
+  weight: ["400", "500", "600", "700"],
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const ibmPlexMono = IBM_Plex_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
+  weight: ["400", "500", "600"],
 });
 
 export const metadata: Metadata = {
-  title: "FrontDesk AI — Live Voice & Omnichannel Receptionist Command Center",
+  title: "FrontDesk — Voice Receptionist & Booking Operations",
   description:
-    "Real-time Gemini 3.8 Live Voice AI receptionist with PostgreSQL double-booking protection, non-blocking tool execution trace, and n8n automation webhooks.",
+    "Real-time Gemini 3.8 Live Voice Receptionist with PostgreSQL double-booking protection and n8n automation webhooks.",
 };
 
 export default function RootLayout({
@@ -24,8 +26,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} dark`}>
-      <body className="antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
+    <html lang="en" className={`${plusJakarta.variable} ${ibmPlexMono.variable}`}>
+      <body className="min-h-screen bg-[#F7F7F5] font-sans text-[#141413] antialiased selection:bg-[#141413] selection:text-white">
         {children}
       </body>
     </html>
