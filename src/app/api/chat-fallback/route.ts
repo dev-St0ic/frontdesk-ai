@@ -230,7 +230,15 @@ export async function POST(request: Request) {
         await dispatchN8nAutomation({
           businessSlug,
           eventType: "booking.cancelled",
-          payload: { bookingCode: b.bookingCode, bookingDate: b.bookingDate, startTime: b.startTime },
+          payload: {
+            bookingCode: b.bookingCode,
+            customerName: b.customerName,
+            customerEmail: b.customerEmail,
+            serviceName: b.serviceName,
+            bookingDate: b.bookingDate,
+            startTime: b.startTime,
+            endTime: b.endTime,
+          },
         });
         return NextResponse.json({
           ok: true,

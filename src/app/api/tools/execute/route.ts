@@ -101,9 +101,12 @@ export async function POST(request: Request) {
         eventType: "booking.cancelled",
         payload: {
           bookingCode: result.bookings[0].bookingCode,
+          customerName: result.bookings[0].customerName,
           customerEmail: result.bookings[0].customerEmail,
+          serviceName: result.bookings[0].serviceName,
           bookingDate: result.bookings[0].bookingDate,
           startTime: result.bookings[0].startTime,
+          endTime: result.bookings[0].endTime,
         },
       });
     }

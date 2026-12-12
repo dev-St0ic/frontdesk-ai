@@ -9,6 +9,7 @@ import {
   services,
 } from "@/db/schema";
 import { getManilaDate } from "@/lib/booking-engine";
+import { dispatchN8nAutomation } from "@/lib/n8n-bridge";
 
 const SEEDED_TOMORROW_CODES = ["FD-4012", "FD-4015", "FD-5104", "FD-6201"];
 const SEEDED_TODAY_CODES = ["FD-4019"];
@@ -163,6 +164,23 @@ export async function DELETE(request: Request) {
         )
       )
       .returning();
+
+    if (updated[0]) {
+      const b = updated[0];
+      await dispatchN8nAutomation({
+        businessSlug,
+        eventType: "booking.cancelled",
+        payload: {
+          bookingCode: b.bookingCode,
+          customerName: b.customerName,
+          customerEmail: b.customerEmail,
+          serviceName: b.serviceName,
+          bookingDate: b.bookingDate,
+          startTime: b.startTime,
+          endTime: b.endTime,
+        },
+      });
+    }
 
     return NextResponse.json({ ok: updated.length > 0, cancelled: updated[0] ?? null });
   } catch (err) {
