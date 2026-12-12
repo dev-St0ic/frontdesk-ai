@@ -237,6 +237,16 @@ export function CommandCenter() {
     void fetchDashboard(businessSlug, selectedDate);
   }, [businessSlug, selectedDate, fetchDashboard]);
 
+  // Silent 8-second live sync so inbound Telegram/WhatsApp bookings & cancellations appear hands-free
+  useEffect(() => {
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible" && !isDemoRunning) {
+        void fetchDashboard(businessSlug, selectedDate);
+      }
+    }, 8000);
+    return () => clearInterval(interval);
+  }, [businessSlug, selectedDate, fetchDashboard, isDemoRunning]);
+
   const handleToolCompleted = useCallback((entry: ToolTraceEntry) => {
     setToolTraces((prev) => [entry, ...prev].slice(0, 30));
     if (entry.name === "create_booking" && entry.ok) {
