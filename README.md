@@ -1,5 +1,7 @@
 # FrontDesk AI — Live Voice + Omnichannel AI Receptionist & Booking Command Center
 
+**Live Demo:** https://frontdesk-ai-woad.vercel.app/
+
 > **Real-time bidirectional Voice AI (`Gemini 3.8 Live`) + PostgreSQL Double-Booking Protection + n8n Automation Bridge** — built for service businesses (Clinics, Auto Detailing Studios, Real Estate) that lose 30–60% of leads from missed calls and slow DM replies.
 
 ## Key Engineering Highlights
