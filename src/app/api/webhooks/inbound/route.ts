@@ -1,16 +1,18 @@
+import { and, eq, ilike } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { automationEvents } from "@/db/schema";
-import { createBookingWithGuard } from "@/lib/booking-engine";
+import { automationEvents, bookings } from "@/db/schema";
+import { createBookingWithGuard, normalizeTimeHHMM } from "@/lib/booking-engine";
 
 const inboundBookingSchema = z.object({
+  action: z.enum(["create", "cancel"]).default("create"),
   businessSlug: z.string().default("dental-clinic"),
   channel: z.enum(["telegram", "messenger", "whatsapp", "web_chat"]).default("telegram"),
-  customerName: z.string().min(1),
+  customerName: z.string().optional().default(""),
   customerEmail: z.string().email(),
   customerPhone: z.string().optional(),
-  serviceName: z.string().min(1),
+  serviceName: z.string().optional().default(""),
   bookingDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   startTime: z.string().min(3),
   notes: z.string().optional(),
@@ -34,7 +36,68 @@ export async function POST(request: Request) {
       );
     }
 
-    const result = await createBookingWithGuard(parsed.data);
+    // Handle omnichannel cancellation sync (e.g. cancelled via Telegram -> releases live FrontDesk slot!)
+    if (parsed.data.action === "cancel") {
+      const normalizedStart = normalizeTimeHHMM(parsed.data.startTime);
+      const cancelled = await db
+        .update(bookings)
+        .set({ status: "cancelled" })
+        .where(
+          and(
+            eq(bookings.businessSlug, parsed.data.businessSlug),
+            eq(bookings.bookingDate, parsed.data.bookingDate),
+            eq(bookings.startTime, normalizedStart),
+            ilike(bookings.customerEmail, parsed.data.customerEmail),
+            eq(bookings.status, "confirmed")
+          )
+        )
+        .returning();
+
+      const ok = cancelled.length > 0;
+      await db.insert(automationEvents).values({
+        businessSlug: parsed.data.businessSlug,
+        direction: "inbound_channel",
+        eventType: ok
+          ? `${parsed.data.channel}.booking_cancelled`
+          : `${parsed.data.channel}.cancel_not_found`,
+        targetUrl: "/api/webhooks/inbound",
+        statusCode: ok ? 200 : 404,
+        delivered: ok,
+        latencyMs: Date.now() - startedAt,
+        payload: ok
+          ? {
+              bookingCode: cancelled[0].bookingCode,
+              channel: parsed.data.channel,
+              bookingDate: cancelled[0].bookingDate,
+              startTime: cancelled[0].startTime,
+            }
+          : {
+              channel: parsed.data.channel,
+              bookingDate: parsed.data.bookingDate,
+              startTime: normalizedStart,
+              customerEmail: parsed.data.customerEmail,
+            },
+      });
+
+      return NextResponse.json(
+        {
+          ok,
+          action: "cancelled",
+          booking: cancelled[0] ?? null,
+          message: ok
+            ? `Cancelled ${cancelled[0].bookingCode} and released ${normalizedStart} on ${parsed.data.bookingDate}.`
+            : `No active booking found at ${normalizedStart} on ${parsed.data.bookingDate}.`,
+        },
+        { status: ok ? 200 : 404 }
+      );
+    }
+
+    // Handle omnichannel booking creation
+    const result = await createBookingWithGuard({
+      ...parsed.data,
+      customerName: parsed.data.customerName || "Omnichannel Customer",
+      serviceName: parsed.data.serviceName || "General Consultation",
+    });
 
     await db.insert(automationEvents).values({
       businessSlug: parsed.data.businessSlug,

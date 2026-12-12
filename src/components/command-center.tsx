@@ -183,6 +183,8 @@ function friendlyToolTitle(name: string, ok: boolean, conflict: boolean): string
 function friendlyEventTitle(eventType: string): string {
   if (eventType === "booking.confirmed") return "Synced new booking to Calendar & Email";
   if (eventType === "booking.cancelled") return "Released cancelled slot & notified calendar";
+  if (eventType.includes("booking_cancelled")) return "Cancelled Telegram booking & released slot";
+  if (eventType.includes("booking_synced")) return "Synced live booking from Telegram";
   if (eventType.includes("inbound")) return "Received omnichannel booking from n8n";
   return eventType;
 }
