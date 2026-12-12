@@ -5,6 +5,7 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Copy,
   Mic,
@@ -155,6 +156,13 @@ function formatShortDate(iso: string): string {
     day: "numeric",
     timeZone: "UTC",
   });
+}
+
+function shiftDateISO(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
+  return dt.toISOString().slice(0, 10);
 }
 
 function channelLabel(channel: string): string {
@@ -968,27 +976,53 @@ export function CommandCenter() {
               </div>
 
               {activeTab === "schedule" && (
-                <div className="mb-2.5 flex items-center gap-1.5">
+                <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
                   <div className="flex items-center rounded-lg bg-[#F2F2EE] p-0.5">
                     <button
                       onClick={() => setSelectedDate(data.today)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium ${
                         selectedDate === data.today
                           ? "bg-white text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
                           : "text-[#5C5C57] hover:text-[#141413]"
                       }`}
                     >
-                      Today · {formatShortDate(data.today)}
+                      Today
                     </button>
                     <button
                       onClick={() => setSelectedDate(data.tomorrow)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                      className={`rounded-md px-2 py-1 text-[11px] font-medium ${
                         selectedDate === data.tomorrow
                           ? "bg-white text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
                           : "text-[#5C5C57] hover:text-[#141413]"
                       }`}
                     >
-                      Tomorrow · {formatShortDate(data.tomorrow)}
+                      Tomorrow
+                    </button>
+                  </div>
+
+                  <div className="flex items-center rounded-lg border border-[#E5E5E0] bg-white">
+                    <button
+                      onClick={() => setSelectedDate(shiftDateISO(selectedDate, -1))}
+                      aria-label="Previous day"
+                      className="px-1.5 py-1 text-[#5C5C57] hover:bg-[#F7F7F5] hover:text-[#141413]"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      type="date"
+                      value={selectedDate}
+                      onChange={(e) => {
+                        if (e.target.value) setSelectedDate(e.target.value);
+                      }}
+                      aria-label="Select schedule date"
+                      className="border-x border-[#EFEFEA] bg-transparent px-2 py-1 font-mono text-[11px] text-[#141413] focus:outline-none"
+                    />
+                    <button
+                      onClick={() => setSelectedDate(shiftDateISO(selectedDate, 1))}
+                      aria-label="Next day"
+                      className="px-1.5 py-1 text-[#5C5C57] hover:bg-[#F7F7F5] hover:text-[#141413]"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
 
@@ -1085,7 +1119,7 @@ export function CommandCenter() {
                           <button
                             onClick={() =>
                               void handleSendText(
-                                `Book ${data.services[0]?.name ?? "Consultation"} tomorrow at ${formatSlot12h(time)} for Guest Caller (guest@example.com)`
+                                `Book ${data.services[0]?.name ?? "Consultation"} on ${selectedDate} at ${formatSlot12h(time)} for Guest Caller (guest@example.com)`
                               )
                             }
                             disabled={sendingText || isDemoRunning}
