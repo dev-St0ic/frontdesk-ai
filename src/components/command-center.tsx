@@ -14,10 +14,10 @@ import {
   Play,
   RefreshCw,
   Send,
-  Webhook,
+  SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ToolTraceEntry, TranscriptEntry } from "@/db/schema";
 import { useLiveVoice } from "@/hooks/use-live-voice";
 import { VoiceOrb } from "./voice-orb";
@@ -160,14 +160,31 @@ function formatShortDate(iso: string): string {
 function channelLabel(channel: string): string {
   switch (channel) {
     case "voice_call":
-      return "Voice";
+      return "Voice Call";
     case "telegram":
       return "Telegram";
     case "whatsapp":
       return "WhatsApp";
     default:
-      return "Web";
+      return "Web Chat";
   }
+}
+
+function friendlyToolTitle(name: string, ok: boolean, conflict: boolean): string {
+  if (name === "get_services_and_slots") return "Checked live availability & pricing";
+  if (name === "create_booking") {
+    if (conflict) return "Blocked double-booking attempt";
+    return ok ? "Confirmed appointment & queued reminder" : "Booking failed";
+  }
+  if (name === "manage_booking") return "Looked up or updated existing booking";
+  return name;
+}
+
+function friendlyEventTitle(eventType: string): string {
+  if (eventType === "booking.confirmed") return "Synced new booking to Calendar & Email";
+  if (eventType === "booking.cancelled") return "Released cancelled slot & notified calendar";
+  if (eventType.includes("inbound")) return "Received omnichannel booking from n8n";
+  return eventType;
 }
 
 export function CommandCenter() {
@@ -175,7 +192,10 @@ export function CommandCenter() {
   const [selectedDate, setSelectedDate] = useState("");
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"schedule" | "activity" | "history">("schedule");
+  const [activeTab, setActiveTab] = useState<"schedule" | "rates" | "automation" | "history">(
+    "schedule"
+  );
+  const [showGuide, setShowGuide] = useState(true);
 
   const [toolTraces, setToolTraces] = useState<ToolTraceEntry[]>([]);
   const [textInput, setTextInput] = useState("");
@@ -307,7 +327,7 @@ export function CommandCenter() {
     const demoDate = data.tomorrow;
     setSelectedDate(demoDate);
     const svc = data.services[1] ?? data.services[0];
-    const takenSlot = data.scheduleSlots.find((s) => !s.available)?.time ?? "10:00";
+    const takenSlot = data.scheduleSlots.find((s) => !s.available)?.time ?? "14:00";
     const openSlot = data.scheduleSlots.find((s) => s.available)?.time ?? "15:00";
 
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -349,7 +369,7 @@ export function CommandCenter() {
       };
       demoTrace.push(t1);
       handleToolCompleted(t1);
-      addLine("system", `get_services_and_slots(${demoDate}) · ${t1.latencyMs}ms`);
+      addLine("system", `Checked live calendar for ${formatShortDate(demoDate)} (${t1.latencyMs}ms)`);
       await wait(700);
 
       const r2 = await fetch("/api/tools/execute", {
@@ -382,12 +402,12 @@ export function CommandCenter() {
       handleToolCompleted(t2);
       addLine(
         "system",
-        `create_booking(${takenSlot}) · 409 conflict blocked by PostgreSQL · ${t2.latencyMs}ms`
+        `${formatSlot12h(takenSlot)} already booked — double-booking blocked automatically`
       );
 
       addLine(
         "ai",
-        `Sorry po, ${formatSlot12h(takenSlot)} is already reserved. ${formatSlot12h(openSlot)} tomorrow is open for ${svc.name} (${formatMoney(svc.price, data.activeBusiness.currencySymbol)}) — would you like me to book that slot instead?`
+        `Sorry po, ${formatSlot12h(takenSlot)} is already reserved. ${formatSlot12h(openSlot)} tomorrow is open for ${svc.name} (${formatMoney(svc.price, data.activeBusiness.currencySymbol)}) — would you like me to reserve that time instead?`
       );
       await wait(850);
 
@@ -409,7 +429,7 @@ export function CommandCenter() {
             serviceName: svc.name,
             bookingDate: demoDate,
             startTime: openSlot,
-            notes: "Booked via FrontDesk guided call",
+            notes: "Booked via live voice demo",
           },
           channel: "voice_call",
         }),
@@ -435,11 +455,11 @@ export function CommandCenter() {
       const confirmedCode = r3.result?.bookingCode ?? "FD-NEW";
       addLine(
         "system",
-        `create_booking(${openSlot}) · confirmed ${confirmedCode} + n8n webhook · ${t3.latencyMs}ms`
+        `Booked ${confirmedCode} at ${formatSlot12h(openSlot)} · Calendar & 24h reminder triggered`
       );
       addLine(
         "ai",
-        `Confirmed, Sir Marco — booking code ${confirmedCode} for ${svc.name} tomorrow at ${formatSlot12h(openSlot)}. Your calendar invite and 24-hour reminder are queued.`
+        `Confirmed, Sir Marco! Your booking code is ${confirmedCode} for ${svc.name} tomorrow at ${formatSlot12h(openSlot)}. Your calendar invite and 24-hour reminder are all set.`
       );
 
       const avgLatency = Math.round(
@@ -481,6 +501,28 @@ export function CommandCenter() {
     }
   };
 
+  // Crisp, 3-word client-friendly quick action chips
+  const quickChips = useMemo(() => {
+    if (!data) return [];
+    const svc = data.services[1] ?? data.services[0];
+    const openSlot = data.scheduleSlots.find((s) => s.available)?.time ?? "11:00";
+    const takenSlot = data.scheduleSlots.find((s) => !s.available)?.time ?? "14:00";
+    return [
+      {
+        label: "Ask prices & slots",
+        message: `Magkano ${svc.name} at ano ang open slots bukas?`,
+      },
+      {
+        label: `Book ${formatSlot12h(openSlot)}`,
+        message: `Book ${svc.name} tomorrow at ${formatSlot12h(openSlot)} for Marco Santos (marco@example.com)`,
+      },
+      {
+        label: `Test conflict (${formatSlot12h(takenSlot)})`,
+        message: `Try booking ${svc.name} tomorrow at ${formatSlot12h(takenSlot)} for Test Caller (test@example.com)`,
+      },
+    ];
+  }, [data]);
+
   const webhookCurl = `curl -X POST http://localhost:3001/api/webhooks/inbound \\
   -H "Content-Type: application/json" \\
   -H "x-frontdesk-secret: frontdesk-dev-secret" \\
@@ -490,7 +532,7 @@ export function CommandCenter() {
     "customerName": "Jerald Reyes",
     "customerEmail": "jerald@example.com",
     "serviceName": "${data?.services[0]?.name ?? "Teeth Cleaning"}",
-    "bookingDate": "${data?.tomorrow ?? "2026-12-11"}",
+    "bookingDate": "${data?.tomorrow ?? "2026-12-13"}",
     "startTime": "16:00"
   }'`;
 
@@ -502,12 +544,14 @@ export function CommandCenter() {
     );
   }
 
+  const bookedCountTodayView = data.scheduleSlots.filter((s) => !s.available).length;
+  const openCountTodayView = data.scheduleSlots.length - bookedCountTodayView;
+
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#141413]">
       {/* Minimal Editorial Header */}
       <header className="sticky top-0 z-30 border-b border-[#E5E5E0] bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex h-14 max-w-[1380px] items-center justify-between gap-4 px-5">
-          {/* Brand + Workspace Switcher */}
+        <div className="mx-auto flex h-14 max-w-[1360px] items-center justify-between gap-4 px-5">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2">
               <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#141413] text-white">
@@ -553,7 +597,6 @@ export function CommandCenter() {
             </nav>
           </div>
 
-          {/* Right Status + n8n Webhook Drawer Trigger */}
           <div className="flex items-center gap-4">
             <div className="hidden items-center gap-2 text-xs text-[#5C5C57] sm:flex">
               <span
@@ -562,10 +605,7 @@ export function CommandCenter() {
                 }`}
               />
               <span>
-                {data.liveVoiceConfigured ? "Voice Live" : "Demo Mode"} ·{" "}
-                <span className="font-mono text-[11px] text-[#8C8C85]">
-                  {data.liveModel}
-                </span>
+                {data.liveVoiceConfigured ? "AI Receptionist Online" : "Interactive Demo Mode"}
               </span>
             </div>
 
@@ -573,20 +613,54 @@ export function CommandCenter() {
               onClick={() => setShowWebhookModal(true)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E2DC] bg-white px-3 py-1.5 text-xs font-medium text-[#141413] hover:bg-[#F7F7F5]"
             >
-              <Webhook className="h-3.5 w-3.5 text-[#5C5C57]" />
-              n8n Bridge
+              <SlidersHorizontal className="h-3.5 w-3.5 text-[#5C5C57]" />
+              Integrations
             </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1380px] space-y-5 px-5 py-6">
-        {/* Business Context + Single-Row Mercury-Style Ledger Strip */}
+      <main className="mx-auto max-w-[1360px] space-y-4 px-5 py-5">
+        {/* Clean Dismissible 3-Step Viewer Orientation Strip */}
+        {showGuide && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E5E5E0] bg-white px-4 py-2.5 text-xs text-[#5C5C57]">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <span className="font-semibold text-[#141413]">How it works:</span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#141413] text-[10px] font-semibold text-white">
+                  1
+                </span>
+                Talk live or click <strong className="text-[#141413]">Watch Demo</strong>
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#141413] text-[10px] font-semibold text-white">
+                  2
+                </span>
+                AI checks open slots &amp; blocks double-bookings
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-[#141413] text-[10px] font-semibold text-white">
+                  3
+                </span>
+                Schedule updates live + triggers Calendar &amp; 24h reminders
+              </span>
+            </div>
+            <button
+              onClick={() => setShowGuide(false)}
+              aria-label="Dismiss guide"
+              className="rounded-md p-1 text-[#8C8C85] hover:bg-[#F2F2EE] hover:text-[#141413]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Business Overview + Single-Row Metrics Ledger */}
         <section className="overflow-hidden rounded-xl border border-[#E5E5E0] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)]">
-          <div className="flex flex-col justify-between gap-4 border-b border-[#EFEFEA] px-5 py-4 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-3 border-b border-[#EFEFEA] px-5 py-3.5 sm:flex-row sm:items-center">
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-semibold tracking-[-0.02em] text-[#141413]">
+                <h1 className="text-base font-semibold tracking-[-0.02em] text-[#141413]">
                   {data.activeBusiness.name}
                 </h1>
                 <span className="rounded-md bg-[#F2F2EE] px-2 py-0.5 text-[11px] font-medium text-[#5C5C57]">
@@ -605,44 +679,43 @@ export function CommandCenter() {
           </div>
 
           <div className="grid grid-cols-2 divide-y divide-[#EFEFEA] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-            <div className="px-5 py-3.5">
+            <div className="px-5 py-3">
               <p className="text-[11px] font-medium text-[#8C8C85]">Confirmed bookings</p>
-              <p className="mt-1 text-xl font-semibold tracking-tight text-[#141413] tabular-nums">
+              <p className="mt-0.5 text-xl font-semibold tracking-tight text-[#141413] tabular-nums">
                 {data.metrics.confirmedBookings}
               </p>
             </div>
-            <div className="px-5 py-3.5">
+            <div className="px-5 py-3">
               <p className="text-[11px] font-medium text-[#8C8C85]">Revenue captured</p>
-              <p className="mt-1 text-xl font-semibold tracking-tight text-[#141413] tabular-nums">
+              <p className="mt-0.5 text-xl font-semibold tracking-tight text-[#141413] tabular-nums">
                 {data.metrics.revenueSecured > 0
                   ? formatMoney(data.metrics.revenueSecured, data.activeBusiness.currencySymbol)
                   : "Qualified tours"}
               </p>
             </div>
-            <div className="px-5 py-3.5">
-              <p className="text-[11px] font-medium text-[#8C8C85]">Calls &amp; sessions</p>
-              <p className="mt-1 text-xl font-semibold tracking-tight text-[#141413] tabular-nums">
+            <div className="px-5 py-3">
+              <p className="text-[11px] font-medium text-[#8C8C85]">Calls handled</p>
+              <p className="mt-0.5 text-xl font-semibold tracking-tight text-[#141413] tabular-nums">
                 {data.metrics.callsHandled}
               </p>
             </div>
-            <div className="px-5 py-3.5">
-              <p className="text-[11px] font-medium text-[#8C8C85]">Avg tool latency</p>
-              <p className="mt-1 text-xl font-semibold tracking-tight text-[#141413] tabular-nums">
-                {data.metrics.avgToolLatencyMs}
-                <span className="ml-0.5 text-xs font-normal text-[#8C8C85]">ms</span>
+            <div className="px-5 py-3">
+              <p className="text-[11px] font-medium text-[#8C8C85]">Connected channels</p>
+              <p className="mt-1 text-sm font-semibold text-[#141413]">
+                Voice · Telegram · Web
               </p>
             </div>
           </div>
         </section>
 
-        {/* Main Asymmetric 2-Column Workspace */}
-        <section className="grid grid-cols-1 items-start gap-5 lg:grid-cols-12">
-          {/* LEFT: Softphone & Live Conversation Desk (5 cols) */}
+        {/* Balanced 2-Column Workspace */}
+        <section className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
+          {/* LEFT: Receptionist Voice & Chat Desk (5 cols) */}
           <div className="flex flex-col overflow-hidden rounded-xl border border-[#E5E5E0] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)] lg:col-span-5">
             <div className="space-y-3 border-b border-[#EFEFEA] p-4">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-[#141413]">
-                  Live Receptionist Line
+                  AI Receptionist
                 </span>
                 {isCallActive ? (
                   <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-teal-700 tabular-nums">
@@ -650,9 +723,7 @@ export function CommandCenter() {
                     {formatTimer(voice.durationSecs)}
                   </span>
                 ) : (
-                  <span className="font-mono text-[11px] text-[#8C8C85]">
-                    Voice: {data.activeBusiness.voiceName}
-                  </span>
+                  <span className="text-[11px] text-[#8C8C85]">English &amp; Taglish</span>
                 )}
               </div>
 
@@ -665,7 +736,6 @@ export function CommandCenter() {
                 receptionistName={data.activeBusiness.receptionistName}
               />
 
-              {/* Controls */}
               <div className="flex items-center gap-2">
                 {!isCallActive ? (
                   <button
@@ -710,10 +780,9 @@ export function CommandCenter() {
                   onClick={() => void runGuidedDemo()}
                   disabled={isDemoRunning || isCallActive}
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DFDFD8] bg-white px-3.5 py-2.5 text-xs font-medium text-[#141413] hover:bg-[#F7F7F5] disabled:opacity-45"
-                  title="Simulates a real call testing live availability, 409 double-booking block, and slot confirmation"
                 >
                   <Play className="h-3 w-3 text-[#5C5C57]" />
-                  {isDemoRunning ? "Running..." : "Simulate"}
+                  {isDemoRunning ? "Running..." : "Watch Demo"}
                 </button>
               </div>
 
@@ -721,31 +790,39 @@ export function CommandCenter() {
                 <div className="rounded-lg border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-900">
                   <p className="font-medium">{voice.errorMessage}</p>
                   <p className="mt-0.5 text-[11px] text-amber-800/80">
-                    Use <strong>Simulate</strong> or type below to test live database booking.
+                    Click <strong>Watch Demo</strong> or type a message below to test live booking.
                   </p>
                 </div>
               )}
             </div>
 
             {/* Conversation Transcript */}
-            <div className="flex flex-col p-4">
+            <div className="flex flex-1 flex-col p-4">
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-[11px] font-medium text-[#8C8C85]">
-                  Transcript
+                  Live conversation
                 </span>
-                <span className="text-[11px] text-[#8C8C85]">English · Taglish</span>
+                {voice.transcript.length > 0 && (
+                  <button
+                    onClick={() => voice.setTranscript([])}
+                    className="text-[11px] text-[#8C8C85] hover:text-[#141413]"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
 
-              <div className="h-[310px] space-y-2.5 overflow-y-auto rounded-lg border border-[#EFEFEA] bg-[#FAF9F6] p-3">
+              <div className="h-[296px] flex-1 space-y-2.5 overflow-y-auto rounded-lg border border-[#EFEFEA] bg-[#FAF9F6] p-3">
                 {voice.transcript.length === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center px-6 text-center">
                     <p className="text-xs font-medium text-[#5C5C57]">
-                      No active conversation
+                      Ready when you are
                     </p>
                     <p className="mt-1 text-[11px] leading-relaxed text-[#8C8C85]">
-                      Start a live voice call to speak with {data.activeBusiness.receptionistName},
-                      click <strong>Simulate</strong> for an automated walkthrough, or send a
-                      message below.
+                      Click <strong>Start Voice Call</strong> to talk to{" "}
+                      {data.activeBusiness.receptionistName} with your mic, click{" "}
+                      <strong>Watch Demo</strong> for a 1-click walkthrough, or pick a quick test
+                      below.
                     </p>
                   </div>
                 ) : (
@@ -753,7 +830,7 @@ export function CommandCenter() {
                     if (entry.role === "system") {
                       return (
                         <div key={idx} className="flex justify-center py-0.5">
-                          <span className="rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1 font-mono text-[10px] text-[#5C5C57]">
+                          <span className="rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1 text-[11px] text-[#5C5C57]">
                             {entry.text}
                           </span>
                         </div>
@@ -785,16 +862,16 @@ export function CommandCenter() {
                 <div ref={transcriptEndRef} />
               </div>
 
-              {/* Subtle Quick Prompts */}
+              {/* Crisp 3-word Quick Test Chips */}
               <div className="mt-2.5 flex flex-wrap gap-1.5">
-                {data.activeBusiness.samplePrompts.map((prompt, idx) => (
+                {quickChips.map((chip, idx) => (
                   <button
                     key={idx}
-                    onClick={() => void handleSendText(prompt)}
+                    onClick={() => void handleSendText(chip.message)}
                     disabled={sendingText || isDemoRunning}
-                    className="max-w-full truncate rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1 text-[11px] text-[#5C5C57] hover:border-[#C9C9C0] hover:text-[#141413] disabled:opacity-45"
+                    className="rounded-md border border-[#E5E5E0] bg-white px-2.5 py-1 text-[11px] font-medium text-[#5C5C57] hover:border-[#C9C9C0] hover:text-[#141413] disabled:opacity-45"
                   >
-                    {prompt}
+                    {chip.label}
                   </button>
                 ))}
               </div>
@@ -805,7 +882,7 @@ export function CommandCenter() {
                   e.preventDefault();
                   void handleSendText();
                 }}
-                className="mt-3 flex items-center gap-2"
+                className="mt-2.5 flex items-center gap-2"
               >
                 <input
                   type="text"
@@ -813,8 +890,8 @@ export function CommandCenter() {
                   onChange={(e) => setTextInput(e.target.value)}
                   placeholder={
                     isCallActive
-                      ? "Send a message into the active call..."
-                      : `Message ${data.activeBusiness.receptionistName}...`
+                      ? "Type a note into the live call..."
+                      : `Type to ${data.activeBusiness.receptionistName} (English or Taglish)...`
                   }
                   className="flex-1 rounded-lg border border-[#DFDFD8] bg-white px-3 py-2 text-xs text-[#141413] placeholder:text-[#8C8C85] focus:border-[#141413] focus:outline-none"
                 />
@@ -830,16 +907,17 @@ export function CommandCenter() {
             </div>
           </div>
 
-          {/* RIGHT: Cal.com-Style Appointment Ledger & Operations (7 cols) */}
+          {/* RIGHT: Live Schedule, Rates, Automation & History (7 cols) */}
           <div className="flex flex-col overflow-hidden rounded-xl border border-[#E5E5E0] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)] lg:col-span-7">
             {/* Underline Tabs + Date Switcher */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EFEFEA] px-5 pt-3">
               <div className="flex items-center gap-5">
                 {[
                   { id: "schedule" as const, label: "Schedule" },
+                  { id: "rates" as const, label: "Services & Rates" },
                   {
-                    id: "activity" as const,
-                    label: "Activity & Webhooks",
+                    id: "automation" as const,
+                    label: "Live Automation",
                     count: toolTraces.length,
                   },
                   {
@@ -871,52 +949,68 @@ export function CommandCenter() {
                 })}
               </div>
 
-              <div className="mb-2.5 flex items-center gap-1.5">
-                <div className="flex items-center rounded-lg bg-[#F2F2EE] p-0.5">
+              {activeTab === "schedule" && (
+                <div className="mb-2.5 flex items-center gap-1.5">
+                  <div className="flex items-center rounded-lg bg-[#F2F2EE] p-0.5">
+                    <button
+                      onClick={() => setSelectedDate(data.today)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                        selectedDate === data.today
+                          ? "bg-white text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                          : "text-[#5C5C57] hover:text-[#141413]"
+                      }`}
+                    >
+                      Today · {formatShortDate(data.today)}
+                    </button>
+                    <button
+                      onClick={() => setSelectedDate(data.tomorrow)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
+                        selectedDate === data.tomorrow
+                          ? "bg-white text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                          : "text-[#5C5C57] hover:text-[#141413]"
+                      }`}
+                    >
+                      Tomorrow · {formatShortDate(data.tomorrow)}
+                    </button>
+                  </div>
+
                   <button
-                    onClick={() => setSelectedDate(data.today)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
-                      selectedDate === data.today
-                        ? "bg-white text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
-                        : "text-[#5C5C57] hover:text-[#141413]"
-                    }`}
+                    onClick={() => void fetchDashboard(businessSlug, selectedDate)}
+                    aria-label="Refresh schedule"
+                    className="rounded-lg border border-[#E5E5E0] bg-white p-1.5 text-[#5C5C57] hover:bg-[#F7F7F5] hover:text-[#141413]"
                   >
-                    Today · {formatShortDate(data.today)}
-                  </button>
-                  <button
-                    onClick={() => setSelectedDate(data.tomorrow)}
-                    className={`rounded-md px-2.5 py-1 text-[11px] font-medium ${
-                      selectedDate === data.tomorrow
-                        ? "bg-white text-[#141413] shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
-                        : "text-[#5C5C57] hover:text-[#141413]"
-                    }`}
-                  >
-                    Tomorrow · {formatShortDate(data.tomorrow)}
+                    <RefreshCw className="h-3.5 w-3.5" />
                   </button>
                 </div>
-
-                <button
-                  onClick={() => void fetchDashboard(businessSlug, selectedDate)}
-                  aria-label="Refresh schedule"
-                  className="rounded-lg border border-[#E5E5E0] bg-white p-1.5 text-[#5C5C57] hover:bg-[#F7F7F5] hover:text-[#141413]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              )}
             </div>
 
-            {/* TAB 1: CAL.COM-STYLE HOURLY AGENDA + RATE SHEET */}
+            {/* TAB 1: CLEAN CAL.COM HOURLY SCHEDULE */}
             {activeTab === "schedule" && (
-              <div className="divide-y divide-[#EFEFEA]">
-                {/* Hourly Slots */}
-                <div className="divide-y divide-[#F2F2EE]">
+              <div className="flex flex-1 flex-col">
+                <div className="flex items-center justify-between border-b border-[#F2F2EE] bg-[#FAF9F6] px-5 py-2 text-[11px] text-[#5C5C57]">
+                  <span>
+                    Showing{" "}
+                    <strong className="font-semibold text-[#141413]">
+                      {formatShortDate(selectedDate)}
+                    </strong>
+                  </span>
+                  <span>
+                    <strong className="font-semibold text-[#141413]">{bookedCountTodayView}</strong>{" "}
+                    booked ·{" "}
+                    <strong className="font-semibold text-emerald-700">{openCountTodayView}</strong>{" "}
+                    open
+                  </span>
+                </div>
+
+                <div className="flex-1 divide-y divide-[#F2F2EE]">
                   {data.scheduleSlots.map(({ time, booking }) => {
                     const isFresh = booking && booking.bookingCode === recentBookingCode;
 
                     return (
                       <div
                         key={time}
-                        className={`group flex items-center justify-between gap-4 px-5 py-3 transition-colors ${
+                        className={`group flex items-center justify-between gap-4 px-5 py-3.5 transition-colors ${
                           isFresh
                             ? "animate-slot-flash"
                             : booking
@@ -936,16 +1030,15 @@ export function CommandCenter() {
                                   <span className="truncate text-[13px] font-semibold text-[#141413]">
                                     {booking.customerName}
                                   </span>
-                                  <span className="font-mono text-[11px] text-[#8C8C85]">
-                                    {booking.bookingCode}
-                                  </span>
                                   <span className="rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[10px] font-medium text-[#5C5C57]">
                                     {channelLabel(booking.channel)}
+                                  </span>
+                                  <span className="font-mono text-[11px] text-[#8C8C85]">
+                                    {booking.bookingCode}
                                   </span>
                                 </div>
                                 <p className="mt-0.5 truncate text-xs text-[#5C5C57]">
                                   {booking.serviceName}
-                                  {booking.notes ? ` · ${booking.notes}` : ""}
                                 </p>
                               </div>
                             </div>
@@ -965,7 +1058,7 @@ export function CommandCenter() {
                             <button
                               onClick={() => void handleCancelBooking(booking.bookingCode)}
                               disabled={cancellingCode === booking.bookingCode}
-                              className="rounded-md border border-transparent px-2 py-1 text-[11px] font-medium text-[#8C8C85] opacity-70 hover:border-red-200 hover:bg-red-50 hover:text-red-700 group-hover:opacity-100 disabled:opacity-35"
+                              className="rounded-md border border-transparent px-2 py-1 text-[11px] font-medium text-[#8C8C85] opacity-75 hover:border-red-200 hover:bg-red-50 hover:text-red-700 group-hover:opacity-100 disabled:opacity-35"
                             >
                               {cancellingCode === booking.bookingCode ? "..." : "Cancel"}
                             </button>
@@ -987,56 +1080,65 @@ export function CommandCenter() {
                     );
                   })}
                 </div>
+              </div>
+            )}
 
-                {/* Clean Service Rate Sheet */}
-                <div className="bg-[#FAF9F6] px-5 py-4">
-                  <div className="mb-2.5 flex items-center justify-between">
-                    <h2 className="text-xs font-semibold text-[#141413]">Service Menu</h2>
-                    <span className="text-[11px] text-[#8C8C85]">
-                      Synced from PostgreSQL
-                    </span>
+            {/* TAB 2: DEDICATED UNCLUTTERED SERVICES & RATES */}
+            {activeTab === "rates" && (
+              <div className="p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#141413]">
+                      Official Service Catalog
+                    </h2>
+                    <p className="text-xs text-[#5C5C57]">
+                      {data.activeBusiness.receptionistName} quotes directly from this live rate
+                      sheet — never guesses prices.
+                    </p>
                   </div>
-                  <div className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
-                    {data.services.map((svc) => (
-                      <div
-                        key={svc.id}
-                        className="flex items-baseline justify-between gap-3 border-b border-[#ECECE6] pb-2 last:border-b-0 sm:last:border-b"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium text-[#141413]">
-                            {svc.name}
-                          </p>
-                          <p className="truncate text-[11px] text-[#8C8C85]">
-                            {svc.durationMins} min · {svc.description}
-                          </p>
+                </div>
+
+                <div className="divide-y divide-[#F2F2EE] rounded-lg border border-[#E5E5E0]">
+                  {data.services.map((svc) => (
+                    <div
+                      key={svc.id}
+                      className="flex items-center justify-between gap-4 px-4 py-3.5 hover:bg-[#FAF9F6]"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="text-sm font-medium text-[#141413]">{svc.name}</p>
+                          <span className="rounded bg-[#F2F2EE] px-1.5 py-0.5 font-mono text-[10px] text-[#5C5C57]">
+                            {svc.durationMins} min
+                          </span>
                         </div>
-                        <span className="shrink-0 font-mono text-xs font-medium text-[#141413] tabular-nums">
-                          {formatMoney(svc.price, data.activeBusiness.currencySymbol)}
-                        </span>
+                        <p className="mt-0.5 text-xs text-[#5C5C57]">{svc.description}</p>
                       </div>
-                    ))}
-                  </div>
+                      <span className="shrink-0 font-mono text-sm font-semibold text-[#141413] tabular-nums">
+                        {formatMoney(svc.price, data.activeBusiness.currencySymbol)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
 
-            {/* TAB 2: STRIPE-STYLE EXPANDABLE TOOL & WEBHOOK ACTIVITY */}
-            {activeTab === "activity" && (
+            {/* TAB 3: PLAIN-ENGLISH AUTOMATION & WEBHOOK LOG */}
+            {activeTab === "automation" && (
               <div className="divide-y divide-[#EFEFEA]">
-                {/* Live Session Tool Executions */}
                 <div className="p-5">
                   <div className="mb-3 flex items-center justify-between">
                     <h2 className="text-xs font-semibold text-[#141413]">
-                      Live Function Calls
+                      Live AI Actions (This Session)
                     </h2>
                     <span className="text-[11px] text-[#8C8C85]">
-                      Click any row to inspect payload
+                      Click any row for technical JSON
                     </span>
                   </div>
 
                   {toolTraces.length === 0 ? (
                     <p className="rounded-lg border border-dashed border-[#DFDFD8] bg-[#FAF9F6] py-6 text-center text-xs text-[#8C8C85]">
-                      No live function calls yet. Start a call or click Simulate.
+                      Start a call or click <strong>Watch Demo</strong> to watch live database checks
+                      and conflict protection happen in real time.
                     </p>
                   ) : (
                     <div className="divide-y divide-[#F2F2EE] rounded-lg border border-[#E5E5E0]">
@@ -1053,17 +1155,17 @@ export function CommandCenter() {
                               onClick={() => setExpandedEventId(open ? null : rowId)}
                               className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-[#FAF9F6]"
                             >
-                              <div className="flex items-center gap-2.5">
+                              <div className="flex min-w-0 items-center gap-2.5">
                                 {open ? (
-                                  <ChevronDown className="h-3.5 w-3.5 text-[#8C8C85]" />
+                                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8C8C85]" />
                                 ) : (
-                                  <ChevronRight className="h-3.5 w-3.5 text-[#8C8C85]" />
+                                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8C8C85]" />
                                 )}
-                                <span className="font-mono text-xs font-medium text-[#141413]">
-                                  {tr.name}()
+                                <span className="truncate text-xs font-medium text-[#141413]">
+                                  {friendlyToolTitle(tr.name, tr.ok, isConflict)}
                                 </span>
                                 <span
-                                  className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
+                                  className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
                                     isConflict
                                       ? "bg-amber-100 text-amber-800"
                                       : tr.ok
@@ -1071,16 +1173,18 @@ export function CommandCenter() {
                                         : "bg-red-50 text-red-700"
                                   }`}
                                 >
-                                  {isConflict ? "409 Conflict" : tr.ok ? "200 OK" : "Error"}
+                                  {isConflict ? "Conflict Blocked" : tr.ok ? "Success" : "Error"}
                                 </span>
                               </div>
-                              <div className="flex items-center gap-3 font-mono text-[11px] text-[#8C8C85] tabular-nums">
-                                <span>{tr.latencyMs}ms</span>
-                                <span>{tr.ts}</span>
-                              </div>
+                              <span className="shrink-0 font-mono text-[11px] text-[#8C8C85] tabular-nums">
+                                {tr.latencyMs}ms
+                              </span>
                             </button>
                             {open && (
                               <div className="border-t border-[#F2F2EE] bg-[#FAF9F6] px-4 py-3">
+                                <p className="mb-1.5 font-mono text-[10px] text-[#8C8C85]">
+                                  Function: {tr.name}() · {tr.ts}
+                                </p>
                                 <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-[#3F3F3B]">
                                   {JSON.stringify({ args: tr.args, result: tr.result }, null, 2)}
                                 </pre>
@@ -1093,17 +1197,16 @@ export function CommandCenter() {
                   )}
                 </div>
 
-                {/* Persisted Webhook & Automation Delivery Log */}
                 <div className="p-5">
                   <div className="mb-3 flex items-center justify-between">
                     <h2 className="text-xs font-semibold text-[#141413]">
-                      Automation &amp; Webhook Events
+                      Calendar, Email &amp; n8n Sync History
                     </h2>
                     <button
                       onClick={() => setShowWebhookModal(true)}
                       className="inline-flex items-center gap-1 text-[11px] font-medium text-[#5C5C57] hover:text-[#141413]"
                     >
-                      Configure n8n <ArrowUpRight className="h-3 w-3" />
+                      Setup Integrations <ArrowUpRight className="h-3 w-3" />
                     </button>
                   </div>
 
@@ -1123,8 +1226,8 @@ export function CommandCenter() {
                               ) : (
                                 <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#8C8C85]" />
                               )}
-                              <span className="truncate font-mono text-xs font-medium text-[#141413]">
-                                {ev.eventType}
+                              <span className="truncate text-xs font-medium text-[#141413]">
+                                {friendlyEventTitle(ev.eventType)}
                               </span>
                               <span
                                 className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
@@ -1158,7 +1261,7 @@ export function CommandCenter() {
               </div>
             )}
 
-            {/* TAB 3: CALL HISTORY ARCHIVE */}
+            {/* TAB 4: CALL HISTORY ARCHIVE */}
             {activeTab === "history" && (
               <div className="p-5">
                 {data.sessions.length === 0 ? (
@@ -1187,7 +1290,11 @@ export function CommandCenter() {
                                     {session.sessionCode}
                                   </span>
                                   <span className="rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[10px] font-medium text-[#5C5C57]">
-                                    {session.mode.replace("_", " ")}
+                                    {session.mode === "live_voice"
+                                      ? "Voice Call"
+                                      : session.mode === "guided_demo"
+                                        ? "Guided Demo"
+                                        : "Text Chat"}
                                   </span>
                                   {session.bookingCode && (
                                     <span className="rounded bg-emerald-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-emerald-700">
@@ -1239,7 +1346,7 @@ export function CommandCenter() {
         </section>
       </main>
 
-      {/* Clean n8n Webhook Integration Modal */}
+      {/* Integrations Modal */}
       {showWebhookModal && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#141413]/35 p-4 backdrop-blur-[2px]"
@@ -1252,13 +1359,12 @@ export function CommandCenter() {
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h3 className="text-sm font-semibold text-[#141413]">
-                  n8n Omnichannel Webhook Bridge
+                  Connected Channels &amp; n8n Automation
                 </h3>
                 <p className="mt-1 text-xs text-[#5C5C57]">
-                  Forward Telegram, WhatsApp, or Messenger bookings from n8n into this live
-                  schedule, or set <code className="font-mono">N8N_BOOKING_WEBHOOK_URL</code> in{" "}
-                  <code className="font-mono">.env</code> to trigger Google Calendar &amp; 24h
-                  reminders on every voice call.
+                  Connect Telegram, WhatsApp, or Messenger from n8n into this live schedule via
+                  webhook, or set <code className="font-mono">N8N_BOOKING_WEBHOOK_URL</code> to
+                  trigger Google Calendar invites and 24-hour reminders on every call.
                 </p>
               </div>
               <button

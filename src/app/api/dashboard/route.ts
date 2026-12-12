@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, lt } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import {
@@ -10,6 +10,36 @@ import {
 } from "@/db/schema";
 import { getManilaDate } from "@/lib/booking-engine";
 
+const SEEDED_TOMORROW_CODES = ["FD-4012", "FD-4015", "FD-5104", "FD-6201"];
+const SEEDED_TODAY_CODES = ["FD-4019"];
+
+async function keepDemoScheduleFresh(today: string, tomorrow: string) {
+  try {
+    await db
+      .update(bookings)
+      .set({ bookingDate: tomorrow })
+      .where(
+        and(
+          inArray(bookings.bookingCode, SEEDED_TOMORROW_CODES),
+          eq(bookings.status, "confirmed"),
+          lt(bookings.bookingDate, today)
+        )
+      );
+    await db
+      .update(bookings)
+      .set({ bookingDate: today })
+      .where(
+        and(
+          inArray(bookings.bookingCode, SEEDED_TODAY_CODES),
+          eq(bookings.status, "confirmed"),
+          lt(bookings.bookingDate, today)
+        )
+      );
+  } catch {
+    // Ignore if a user manually booked the exact same slot on the new date
+  }
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -17,6 +47,8 @@ export async function GET(request: Request) {
     const today = getManilaDate(0).date;
     const tomorrow = getManilaDate(1).date;
     const requestedDate = searchParams.get("date") || tomorrow;
+
+    await keepDemoScheduleFresh(today, tomorrow);
 
     const allBusinesses = await db.select().from(businesses);
     const activeBusiness =
