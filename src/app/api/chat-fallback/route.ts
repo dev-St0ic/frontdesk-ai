@@ -160,10 +160,13 @@ export async function POST(request: Request) {
                 eventType: "booking.confirmed",
                 payload: {
                   bookingCode: res.booking.bookingCode,
+                  customerName: res.booking.customerName,
+                  customerEmail: res.booking.customerEmail,
                   serviceName: res.booking.serviceName,
                   price: res.booking.price,
                   bookingDate: res.booking.bookingDate,
                   startTime: res.booking.startTime,
+                  endTime: res.booking.endTime,
                   channel: "web_chat",
                 },
               });
@@ -317,6 +320,7 @@ export async function POST(request: Request) {
             price: created.booking.price,
             bookingDate: created.booking.bookingDate,
             startTime: created.booking.startTime,
+            endTime: created.booking.endTime,
             channel: "web_chat",
           },
         });
