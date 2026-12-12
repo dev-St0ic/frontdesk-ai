@@ -194,9 +194,9 @@ export function CommandCenter() {
   const [selectedDate, setSelectedDate] = useState("");
   const [data, setData] = useState<DashboardPayload | null>(null);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"schedule" | "rates" | "automation" | "history">(
-    "schedule"
-  );
+  const [activeTab, setActiveTab] = useState<
+    "schedule" | "cancelled" | "rates" | "automation" | "history"
+  >("schedule");
   const [showGuide, setShowGuide] = useState(true);
 
   const [toolTraces, setToolTraces] = useState<ToolTraceEntry[]>([]);
@@ -548,6 +548,7 @@ export function CommandCenter() {
 
   const bookedCountTodayView = data.scheduleSlots.filter((s) => !s.available).length;
   const openCountTodayView = data.scheduleSlots.length - bookedCountTodayView;
+  const cancelledBookings = data.bookings.filter((b) => b.status === "cancelled");
 
   return (
     <div className="min-h-screen bg-[#F7F7F5] text-[#141413]">
@@ -916,6 +917,11 @@ export function CommandCenter() {
               <div className="flex items-center gap-5">
                 {[
                   { id: "schedule" as const, label: "Schedule" },
+                  {
+                    id: "cancelled" as const,
+                    label: "Cancelled",
+                    count: cancelledBookings.length,
+                  },
                   { id: "rates" as const, label: "Services & Rates" },
                   {
                     id: "automation" as const,
@@ -1085,7 +1091,68 @@ export function CommandCenter() {
               </div>
             )}
 
-            {/* TAB 2: DEDICATED UNCLUTTERED SERVICES & RATES */}
+            {/* TAB 2: CANCELLED APPOINTMENTS LOG */}
+            {activeTab === "cancelled" && (
+              <div className="p-5">
+                <div className="mb-3 flex items-center justify-between">
+                  <div>
+                    <h2 className="text-sm font-semibold text-[#141413]">
+                      Cancelled Appointments
+                    </h2>
+                    <p className="text-xs text-[#5C5C57]">
+                      Every cancelled slot is released immediately and triggers a cancellation
+                      confirmation email via n8n.
+                    </p>
+                  </div>
+                  <span className="font-mono text-xs text-[#8C8C85] tabular-nums">
+                    {cancelledBookings.length} total
+                  </span>
+                </div>
+
+                {cancelledBookings.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-[#DFDFD8] bg-[#FAF9F6] py-10 text-center text-xs text-[#8C8C85]">
+                    No cancelled appointments yet. Cancel any slot from the Schedule or via
+                    Telegram to see it tracked here.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F2F2EE] rounded-lg border border-[#E5E5E0]">
+                    {cancelledBookings.map((bk) => (
+                      <div
+                        key={bk.id}
+                        className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-[#FAF9F6]"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-semibold text-[#141413]">
+                              {bk.customerName}
+                            </span>
+                            <span className="rounded bg-red-50 px-1.5 py-0.5 text-[10px] font-medium text-red-700">
+                              Cancelled
+                            </span>
+                            <span className="rounded bg-[#F2F2EE] px-1.5 py-0.5 text-[10px] font-medium text-[#5C5C57]">
+                              {channelLabel(bk.channel)}
+                            </span>
+                            <span className="font-mono text-[11px] text-[#8C8C85]">
+                              {bk.bookingCode}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-xs text-[#5C5C57]">
+                            {bk.serviceName} · {formatShortDate(bk.bookingDate)} at{" "}
+                            {formatSlot12h(bk.startTime)} · {bk.customerEmail}
+                          </p>
+                        </div>
+
+                        <span className="shrink-0 font-mono text-xs text-[#8C8C85] line-through tabular-nums">
+                          {formatMoney(bk.price, data.activeBusiness.currencySymbol)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* TAB 3: DEDICATED UNCLUTTERED SERVICES & RATES */}
             {activeTab === "rates" && (
               <div className="p-5">
                 <div className="mb-3 flex items-center justify-between">
