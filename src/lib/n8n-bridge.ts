@@ -1,12 +1,16 @@
 import { db } from "@/db";
 import { automationEvents } from "@/db/schema";
+import { getActiveN8nConfig } from "@/lib/runtime-n8n";
 
 export async function dispatchN8nAutomation(params: {
   businessSlug: string;
   eventType: "booking.confirmed" | "booking.cancelled";
   payload: Record<string, unknown>;
 }) {
-  const targetUrl = process.env.N8N_BOOKING_WEBHOOK_URL?.trim() || "";
+  const dynamicConfig = await getActiveN8nConfig();
+  const targetUrl = dynamicConfig.n8nBaseUrl
+    ? `${dynamicConfig.n8nBaseUrl}/webhook/frontdesk-booking`
+    : process.env.N8N_BOOKING_WEBHOOK_URL?.trim() || "";
   const startedAt = Date.now();
 
   if (!targetUrl) {
